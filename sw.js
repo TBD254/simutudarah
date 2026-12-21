@@ -1,4 +1,4 @@
-const CACHE_NAME = 'simutudarah-pwa-v1';
+const CACHE_NAME = 'simutudarah-pwa-v3';
 const ASSETS = [
   './',
   './index.html',

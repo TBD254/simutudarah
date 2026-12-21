@@ -306,20 +306,18 @@ to   { left: 130%; opacity: 0; }
     }
   
     /* Mode Lihat Saja di HP (Mobile Read-Only) */
-    body.mobile-readonly #btnQuickAdd,
-    body.mobile-readonly #btnSubmitQC,
-    body.mobile-readonly [data-tab="input"],
+    body.mobile-readonly:not(.mobile-scanner-account) #btnQuickAdd,
+    body.mobile-readonly:not(.mobile-scanner-account) #btnSubmitQC,
+    body.mobile-readonly:not(.mobile-scanner-account) [data-tab="input"],
     body.mobile-readonly #navUsersBtn,
     body.mobile-readonly .mobile-hide-write {
       display: none !important;
     }
-    .mobile-ro-badge {
+    .mobile-ro-badge,
+    .mobile-scan-badge {
       display: none;
       align-items: center;
       gap: 5px;
-      background: #fef3c7;
-      color: #92400e;
-      border: 1px solid #fcd34d;
       border-radius: 999px;
       padding: 3px 9px;
       font-size: 10.5px;
@@ -327,9 +325,71 @@ to   { left: 130%; opacity: 0; }
       letter-spacing: 0.02em;
       white-space: nowrap;
     }
-    body.mobile-readonly .mobile-ro-badge {
+    .mobile-ro-badge {
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+    .mobile-scan-badge {
+      background: #e0f2fe;
+      color: #075985;
+      border: 1px solid #7dd3fc;
+    }
+    body.mobile-readonly:not(.mobile-scanner-account) .mobile-ro-badge {
       display: inline-flex;
     }
+    body.mobile-readonly.mobile-scanner-account .mobile-scan-badge {
+      display: inline-flex;
+    }
+    .scanner-viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #0f172a;
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .scanner-viewport video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .scanner-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .scanner-frame {
+      width: 76%;
+      height: 52%;
+      border: 2px solid rgba(56, 189, 248, 0.95);
+      border-radius: 12px;
+      box-shadow: 0 0 0 999px rgba(15, 23, 42, 0.35);
+      position: relative;
+      overflow: hidden;
+    }
+    .scanner-laser {
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      height: 2px;
+      background: #fb7185;
+      box-shadow: 0 0 8px #fb7185;
+      animation: scannerMove 2s ease-in-out infinite;
+    }
+    @keyframes scannerMove {
+      0%, 100% { top: 10%; }
+      50% { top: 88%; }
+    }
+    #html5QrReader { width: 100%; }
+    #html5QrReader video { width: 100% !important; height: auto !important; border-radius: 10px; }
     @media (max-width: 768px) {
       .content { padding: 12px !important; }
       .topbar { padding: 10px 12px !important; gap: 8px; flex-wrap: wrap; }
@@ -652,6 +712,7 @@ to   { left: 130%; opacity: 0; }
           </div>
         </div>
         <span class="mobile-ro-badge no-print" title="Perubahan data hanya melalui komputer">🔒 Mode Lihat Saja (HP)</span>
+        <span class="mobile-scan-badge no-print" title="Akun khusus: scan &amp; input kantong baru dari HP">📷 Mode Scan &amp; Input HP</span>
           <button type="button" id="btnQuickAdd" class="btn btn-primary" onclick="quickAddForCurrentComp()">+ Tambah Data QC</button>
       </header>
 
@@ -662,6 +723,7 @@ to   { left: 130%; opacity: 0; }
 
         <!-- TAB 1: DASHBOARD -->
         <section id="tab-dashboard" class="tab-panel" style="display:flex;flex-direction:column;gap:18px;">
+          <div id="expiryAlertBanner" class="hidden no-print"></div>
           <div id="kpiGrid" class="grid g-4 tabular"></div>
 
           <div class="grid g-2-1">
@@ -720,7 +782,7 @@ to   { left: 130%; opacity: 0; }
               <form id="qcDataForm" style="display:flex;flex-direction:column;gap:14px;">
                 <input type="hidden" id="editUnitOriginalCode" value="" />
                 <div class="grid g-3">
-                  <div><label class="field-label">Kode Unit *</label><input id="fKodeUnit" type="text" required class="input" placeholder="QC-051" /></div>
+                  <div><label class="field-label" for="fKodeUnit">Kode Unit *</label><div style="display:flex;gap:6px;align-items:center;"><input id="fKodeUnit" type="text" required class="input" placeholder="QC-051" style="flex:1;min-width:0;text-transform:uppercase;" /><button type="button" id="btnScanInputCode" class="btn btn-outline no-print" style="padding:8px 10px;white-space:nowrap;font-size:12px;" onclick="openCameraScanner('input')" title="Scan barcode/QR dengan kamera">📷 Scan</button></div></div>
                   <div><label class="field-label">Tanggal Produksi *</label><input id="fTglProduksi" type="date" required class="input" /></div>
                   <div><label class="field-label">Tanggal Rekap QC *</label><input id="fTglRekap" type="date" required class="input" /></div>
                 </div>
@@ -1096,13 +1158,14 @@ to   { left: 130%; opacity: 0; }
               <div style="display:flex;flex-wrap:wrap;gap:10px;flex:1;min-width:260px;align-items:flex-end;">
                 <div style="flex:1;min-width:190px;max-width:260px;">
                   <label class="field-label" for="trackSearchInput">Cari Kode Kantong / Unit</label>
-                  <input id="trackSearchInput" type="text" class="input" placeholder="Ketik mis. QC-004 atau REL-001" style="font-weight:700;text-transform:uppercase;" oninput="handleTrackSearch(this.value)" />
+                  <input id="trackSearchInput" type="text" class="input" placeholder="Ketik / scan barcode mis. QC-004 atau REL-001" style="font-weight:700;text-transform:uppercase;" oninput="handleTrackSearch(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();handleTrackSearch(this.value);}" />
                 </div>
                 <div style="flex:1.2;min-width:210px;max-width:300px;">
                   <label class="field-label" for="trackSelect">Atau Pilih dari Daftar Kantong</label>
                   <select id="trackSelect" class="select" onchange="handleTrackSelect(this.value)"></select>
                 </div>
                 <button type="button" class="btn btn-primary" onclick="renderTrackBag()">Lacak</button>
+                <button type="button" id="btnScanTrackCode" class="btn btn-outline no-print" style="white-space:nowrap;" onclick="openCameraScanner('track')" title="Scan barcode/QR kantong menggunakan kamera HP atau webcam">📷 Scan Kamera</button>
               </div>
               <div id="trackQuickHint" style="font-size:11.5px;color:#64748b;">Menampilkan alur lengkap dari QC hingga konfirmasi distribusi PMI.</div>
             </div>
@@ -1167,6 +1230,7 @@ to   { left: 130%; opacity: 0; }
                     <th>Petugas</th>
                     <th>Saksi</th>
                     <th>Catatan</th>
+                    <th class="text-right no-print">Aksi</th>
                   </tr>
                 </thead>
                 <tbody id="discardLogBody"></tbody>
@@ -1258,6 +1322,15 @@ to   { left: 130%; opacity: 0; }
         </div>
         <button type="button" class="btn-ghost" style="color:#be123c;" onclick="disconnectCloud()">Putuskan</button>
       </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;">
+        <div style="font-size:12px;font-weight:800;color:#0f172a;margin-bottom:4px;">Backup &amp; Restore Penuh (Lokal .JSON)</div>
+        <div style="font-size:11.5px;color:#64748b;margin-bottom:8px;">Simpan seluruh data QC, distribusi, pemusnahan, anggota, dan log audit ke 1 file cadangan sebelum demo atau pindah perangkat.</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button type="button" class="btn btn-outline" style="padding:6px 12px;font-size:12px;" onclick="exportFullBackupJson()">Unduh Backup (.json)</button>
+          <button type="button" class="btn btn-outline mobile-hide-write" style="padding:6px 12px;font-size:12px;border-color:#fda4af;color:#9f1239;" onclick="triggerRestoreBackup()">Pulihkan Backup (.json)</button>
+          <input id="restoreBackupInput" type="file" accept=".json,application/json" style="display:none;" onchange="handleRestoreBackupFile(this)" />
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1269,6 +1342,35 @@ to   { left: 130%; opacity: 0; }
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" class="btn btn-outline" onclick="closeActionConfirm()">Batal</button>
         <button type="button" id="btnActionConfirmOk" class="btn btn-primary">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+  <!-- Camera Barcode / QR Scanner Modal -->
+  <div id="cameraScannerModal" class="modal-bg hidden no-print">
+    <div class="modal-card" style="max-width:460px;width:94%;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;">
+        <div>
+          <h3 id="cameraScannerTitle" style="margin:0;font-size:15.5px;font-weight:800;color:#0f172a;">Scan Barcode / QR Kantong</h3>
+          <p id="cameraScannerSubtitle" style="margin:2px 0 0;font-size:11.5px;color:#64748b;">Arahkan kamera belakang ke kode pada label kantong.</p>
+        </div>
+        <button type="button" class="btn-ghost" onclick="closeCameraScanner()" aria-label="Tutup">✕</button>
+      </div>
+      <div id="cameraNativeWrap" class="scanner-viewport">
+        <video id="cameraVideo" playsinline autoplay muted></video>
+        <div class="scanner-overlay">
+          <div class="scanner-frame"><div class="scanner-laser"></div></div>
+        </div>
+      </div>
+      <div id="html5QrReader" class="hidden" style="border-radius:12px;overflow:hidden;background:#0f172a;min-height:220px;"></div>
+      <div id="cameraScannerStatus" style="margin-top:10px;font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;padding:8px 10px;line-height:1.45;">
+        Menyiapkan kamera...
+      </div>
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
+        <input id="cameraManualInput" type="text" class="input" placeholder="Atau ketik kode manual (mis. QC-051)" style="flex:1;text-transform:uppercase;font-weight:700;" onkeydown="if(event.key==='Enter'){event.preventDefault();submitManualScanCode();}" />
+        <button type="button" class="btn btn-primary" style="white-space:nowrap;" onclick="submitManualScanCode()">Gunakan</button>
+      </div>
+      <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" onclick="closeCameraScanner()">Tutup</button>
       </div>
     </div>
   </div>
@@ -1359,7 +1461,8 @@ to   { left: 130%; opacity: 0; }
       { username: '202511870007', password: '20262', name: 'Nurul Chusniyah Divani',                   initials: 'NUCD', role: 'Mahasiswa',                          canWrite: true, canDelete: true, canManageUsers: true },
       { username: '202511870011', password: '20263', name: 'Siti Nuraini',                             initials: 'SINU', role: 'Mahasiswa',                          canWrite: true, canDelete: true, canManageUsers: true },
       { username: '202511870034', password: '4022',  name: 'Riadi Eka Putra',                          initials: 'RIEP', role: 'Mahasiswa',                          canWrite: true, canDelete: true, canManageUsers: true },
-      { username: '202511870044', password: '20264', name: 'Kristina Moru',                            initials: 'KRMO', role: 'Mahasiswa',                          canWrite: true, canDelete: true, canManageUsers: true }
+      { username: '202511870044', password: '20264', name: 'Kristina Moru',                            initials: 'KRMO', role: 'Mahasiswa',                          canWrite: true, canDelete: true, canManageUsers: true },
+      { username: 'scan.hp',      password: '20265', name: 'Petugas Scan HP',                          initials: 'SCHP', role: 'Akun Khusus Input & Scan HP',        canWrite: true, canDelete: false, canManageUsers: false, canMobileInput: true }
     ];
 
     function generateInitials4(fullName, usedSet) {
@@ -1415,6 +1518,15 @@ to   { left: 130%; opacity: 0; }
         if (window.matchMedia && window.matchMedia('(max-width: 768px)').matches) return true;
       } catch (e) {}
       return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+    }
+    function canMobileInput(user) {
+      const u = user || state.currentUser;
+      return Boolean(u && (u.canMobileInput === true || String(u.role || '').toLowerCase().includes('scan hp')));
+    }
+    function canInputNewNow(user) {
+      const u = user || state.currentUser;
+      if (!u || !u.canWrite) return false;
+      return !isMobileReadOnly() || canMobileInput(u);
     }
     function canWriteNow(user) {
       return Boolean((user || state.currentUser)?.canWrite && !isMobileReadOnly());
@@ -1876,8 +1988,8 @@ function loadState() {
       return { expStr, sisaHari, fefoClass, fefoLabel, refStr: ref.toISOString().slice(0, 10) };
     }
     window.switchTab = function(tab) {
-      if (tab === 'input' && isMobileReadOnly()) {
-        showToast('Mode Lihat Saja di HP: input data hanya melalui komputer.', 'warn');
+      if (tab === 'input' && !canInputNewNow()) {
+        showToast(isMobileReadOnly() ? 'Mode Lihat Saja di HP: input kantong baru dari HP hanya untuk akun khusus scan.' : 'Akun View-Only tidak dapat menambah data.', 'warn');
         return;
       }
       if (tab === 'users' && !canManageUsers(state.currentUser)) {
@@ -2063,8 +2175,11 @@ function loadState() {
 
     document.getElementById('qcDataForm').addEventListener('submit', e => {
       e.preventDefault();
-      if (!canWriteNow()) { if (isMobileReadOnly()) showToast('Mode Lihat Saja di HP: perubahan data hanya melalui komputer.', 'warn'); return; }
       const orig = document.getElementById('editUnitOriginalCode').value;
+      if (orig ? !canWriteNow() : !canInputNewNow()) {
+        showToast(isMobileReadOnly() ? 'Aksi ini hanya melalui komputer. Akun khusus scan di HP hanya dapat menginput kantong baru.' : 'Akun View-Only tidak bisa mengubah data.', 'warn');
+        return;
+      }
       const rec = readFormRec();
       const err = document.getElementById('formValidationError');
       if (!rec.kodeUnit || isNaN(rec.volume) || rec.volume <= 0) {
@@ -2212,6 +2327,37 @@ function loadState() {
     }
 
     function renderDashboard() {
+      const alertEl = document.getElementById('expiryAlertBanner');
+      if (alertEl) {
+        const refD = getRefDate();
+        const activeSoon = state.records
+          .filter(r => r.status === 'Sesuai' && !isReleased(r.kodeUnit) && !isDiscarded(r.kodeUnit))
+          .map(r => ({ r, ex: getExpiryInfo(r, refD) }))
+          .filter(({ ex }) => ex.sisaHari <= 1);
+        const expiredList = activeSoon.filter(({ ex }) => ex.sisaHari <= 0);
+        const nearList = activeSoon.filter(({ ex }) => ex.sisaHari === 1);
+        const tcCount = activeSoon.filter(({ r }) => r.komponen === 'TC').length;
+        if (activeSoon.length > 0) {
+          const isUrgent = expiredList.length > 0;
+          const bg = isUrgent ? '#fff1f2' : '#fffbeb';
+          const bdr = isUrgent ? '#fda4af' : '#fcd34d';
+          const txt = isUrgent ? '#9f1239' : '#92400e';
+          const sample = activeSoon.slice(0, 5).map(({ r, ex }) => `${escHtml(r.kodeUnit)} (${escHtml(r.komponen)}, ${ex.sisaHari <= 0 ? 'ED' : 'H-1'})`).join(', ');
+          alertEl.className = 'no-print';
+          alertEl.style.cssText = `background:${bg};border:1px solid ${bdr};border-left:4px solid ${isUrgent ? '#be123c' : '#d97706'};border-radius:10px;padding:11px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;`;
+          alertEl.innerHTML = `<div style="color:${txt};font-size:12.5px;line-height:1.45;">
+            <div style="font-weight:800;">Peringatan Dini Kedaluwarsa: ${expiredList.length} unit ED &bull; ${nearList.length} unit H-1${tcCount ? ` (${tcCount} unit TC)` : ''}</div>
+            <div style="font-size:11.5px;color:#475569;margin-top:2px;">Unit prioritas: <strong>${sample}</strong>${activeSoon.length > 5 ? ` dan ${activeSoon.length - 5} lainnya` : ''}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${tcCount > 0 ? `<button type="button" class="btn btn-outline" style="padding:5px 11px;font-size:11.5px;border-color:${bdr};color:${txt};" onclick="switchTab('tc')">Cek Stok TC</button>` : ''}
+            ${expiredList.length > 0 ? `<button type="button" class="btn btn-outline" style="padding:5px 11px;font-size:11.5px;border-color:#fda4af;color:#9f1239;" onclick="switchTab('discard')">Karantina &amp; Discard</button>` : ''}
+          </div>`;
+        } else {
+          alertEl.className = 'hidden no-print';
+          alertEl.innerHTML = '';
+        }
+      }
       const comps = ['PRC', 'TC', 'FFP'];
       const okArr = comps.map(c => state.records.filter(r => r.komponen === c && r.status === 'Sesuai').length);
       const failArr = comps.map(c => state.records.filter(r => r.komponen === c && r.status !== 'Sesuai').length);
@@ -2964,8 +3110,12 @@ function loadState() {
       const rec = state.records.find(r => r.kodeUnit.toUpperCase() === code);
 
       if (!rec) {
-        area.innerHTML = `<div class="card" style="padding:36px 20px;text-align:center;color:#64748b;font-size:13px;">
-          Kantong dengan kode <strong>${escHtml(code || '-')}</strong> tidak ditemukan. Coba ketik kode seperti <code>QC-001</code> atau pilih dari daftar dropdown.
+        const safeCode = String(code || '').trim().toUpperCase();
+        const addBtn = (safeCode && canInputNewNow())
+          ? `<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="startNewBagWithCode('${escHtml(safeCode)}')">+ Input Kantong Baru (${escHtml(safeCode)})</button></div>`
+          : '';
+        area.innerHTML = `<div class="card" style="padding:32px 20px;text-align:center;color:#64748b;font-size:13px;">
+          Kantong dengan kode <strong>${escHtml(safeCode || '-')}</strong> tidak ditemukan. Coba ketik kode seperti <code>QC-001</code> atau pilih dari daftar dropdown.${addBtn}
         </div>`;
         return;
       }
@@ -3187,6 +3337,7 @@ function loadState() {
           <td style="white-space:nowrap;font-weight:600;">${escHtml(d.petugas)}</td>
           <td style="white-space:nowrap;">${escHtml(d.saksi)}</td>
           <td style="max-width:180px;color:#475569;">${escHtml(d.catatan)}</td>
+          <td class="text-right no-print" style="white-space:nowrap;"><button type="button" class="btn btn-outline" style="padding:4px 9px;font-size:11px;border-color:#fda4af;color:#9f1239;" onclick="openDiscardSlipModal('${escHtml(d.noBA)}')">Cetak BA</button></td>
         </tr>`).join('');
       }
     }
@@ -3374,17 +3525,92 @@ function loadState() {
       setTimeout(() => { w.print(); }, 250);
     };
 
+    window.openDiscardSlipModal = function(noBA) {
+      const d = (state.discards || []).find(x => x.noBA === noBA);
+      if (!d) { showToast('Data Berita Acara pemusnahan tidak ditemukan.', 'warn'); return; }
+      const titleEl = document.querySelector('#printSlipModal h3');
+      if (titleEl) titleEl.textContent = 'Pratinjau Berita Acara Pemusnahan (BA-MUS)';
+      const rh = d.rhesus === 'Positif' ? '+' : '−';
+      const html = `
+        <div style="border-bottom:2px solid #9f1239;padding-bottom:12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+          <div>
+            <div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9f1239;">SiMutuDarah &bull; Bagian Komponen Darah</div>
+            <div style="font-size:18px;font-weight:800;color:#0f172a;margin-top:2px;">BERITA ACARA PEMUSNAHAN KOMPONEN DARAH</div>
+            <div style="font-size:11.5px;color:#475569;margin-top:2px;">Sistem Informasi Manajemen Pelayanan Darah</div>
+          </div>
+          <div style="text-align:right;font-size:12px;white-space:nowrap;">
+            <div style="font-weight:800;color:#9f1239;font-size:14px;">${escHtml(d.noBA)}</div>
+            <div style="color:#475569;margin-top:2px;">Tanggal: <strong>${escHtml(d.tglMusnah)}</strong></div>
+          </div>
+        </div>
+        <div style="font-size:12px;color:#334155;line-height:1.5;margin-bottom:12px;">
+          Pada hari ini, tanggal <strong>${escHtml(d.tglMusnah)}</strong>, telah dilaksanakan pemusnahan (<em>reject/discard</em>) terhadap kantong komponen darah berikut karena tidak memenuhi persyaratan mutu atau telah kedaluwarsa:
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;">
+          <thead>
+            <tr style="background:#fff1f2;color:#9f1239;">
+              <th style="border:1px solid #fecdd3;padding:7px 8px;text-align:left;">Kode Unit</th>
+              <th style="border:1px solid #fecdd3;padding:7px 8px;text-align:left;">Komponen</th>
+              <th style="border:1px solid #fecdd3;padding:7px 8px;text-align:left;">Gol. Darah</th>
+              <th style="border:1px solid #fecdd3;padding:7px 8px;text-align:right;">Volume (mL)</th>
+              <th style="border:1px solid #fecdd3;padding:7px 8px;text-align:left;">Alasan Pemusnahan</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="border:1px solid #cbd5e1;padding:8px;font-weight:700;">${escHtml(d.kodeUnit)}</td>
+              <td style="border:1px solid #cbd5e1;padding:8px;">${escHtml(d.komponen)}</td>
+              <td style="border:1px solid #cbd5e1;padding:8px;font-weight:700;color:#be123c;">${escHtml(d.abo)}${rh}</td>
+              <td style="border:1px solid #cbd5e1;padding:8px;text-align:right;">${escHtml(d.volume)}</td>
+              <td style="border:1px solid #cbd5e1;padding:8px;font-weight:600;color:#9f1239;">${escHtml(d.alasan)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="font-size:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;margin-bottom:18px;">
+          <strong>Catatan Tambahan:</strong> ${escHtml(d.catatan || 'Tidak ada')}
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px;text-align:center;font-size:12px;">
+          <div>
+            <div style="font-weight:700;color:#334155;">Petugas Pelaksana</div>
+            <div style="color:#64748b;font-size:11px;">Bagian Komponen Darah</div>
+            <div style="height:56px;"></div>
+            <div style="border-top:1px solid #334155;padding-top:4px;font-weight:700;display:inline-block;min-width:170px;">${escHtml(d.petugas || '________________')}</div>
+          </div>
+          <div>
+            <div style="font-weight:700;color:#334155;">Saksi</div>
+            <div style="color:#64748b;font-size:11px;">Bagian Komponen Darah</div>
+            <div style="height:56px;"></div>
+            <div style="border-top:1px solid #334155;padding-top:4px;font-weight:700;display:inline-block;min-width:170px;">${escHtml(d.saksi || '________________')}</div>
+          </div>
+        </div>
+        <div style="margin-top:18px;font-size:10px;color:#94a3b8;text-align:center;border-top:1px dashed #e2e8f0;padding-top:8px;">
+          Dicetak dari SiMutuDarah &bull; Dokumen Arsip Pemusnahan Komponen Darah (${escHtml(d.noBA)})
+        </div>`;
+      currentSlipHtml = html;
+      const box = document.getElementById('printSlipContent');
+      if (box) box.innerHTML = html;
+      document.getElementById('printSlipModal')?.classList.remove('hidden');
+    };
+
     function renderStaffAll() {
       if (!state.currentUser) return;
       const cw = canWriteNow();
+      const canNew = canInputNewNow();
+      const mobRO = isMobileReadOnly();
+      const mobScanner = mobRO && canMobileInput();
       document.getElementById('sidebarUserName').textContent = state.currentUser.name;
       document.getElementById('sidebarUserRole').textContent = state.currentUser.role;
-      const mobRO = isMobileReadOnly();
-      if (document.body && document.body.classList) document.body.classList.toggle('mobile-readonly', mobRO);
+      if (document.body && document.body.classList) {
+        document.body.classList.toggle('mobile-readonly', mobRO);
+        document.body.classList.toggle('mobile-scanner-account', mobScanner);
+      }
       const vbEl = document.getElementById('viewerBanner');
       if (vbEl) {
-        if (mobRO) {
-          vbEl.innerHTML = '🔒 <strong>Mode Lihat Saja (HP)</strong> — Anda tetap login untuk melihat &amp; melacak data, tetapi tidak bisa menambah, mengedit, menghapus, release, atau memusnahkan unit. Perubahan data hanya melalui komputer/desktop.';
+        if (mobScanner) {
+          vbEl.innerHTML = '📷 <strong>Mode Scan &amp; Input HP Aktif</strong> — Akun khusus dapat memindai barcode/QR untuk <strong>melacak</strong> atau <strong>menginput kantong baru</strong>. Edit, hapus, release, pemusnahan, dan kelola anggota tetap khusus komputer.';
+          vbEl.classList.remove('hidden');
+        } else if (mobRO) {
+          vbEl.innerHTML = '🔒 <strong>Mode Lihat Saja (HP)</strong> — Anda tetap login untuk melihat &amp; melacak data (termasuk scan kamera di Lacak Kantong). Perubahan data hanya melalui komputer atau akun khusus scan HP.';
           vbEl.classList.remove('hidden');
         } else if (!cw) {
           vbEl.innerHTML = 'Anda masuk sebagai <strong>View-Only</strong>. Seluruh grafik, analisis, dan ekspor laporan tetap tersedia, namun tombol tambah/edit/hapus dikunci.';
@@ -3393,9 +3619,9 @@ function loadState() {
           vbEl.classList.add('hidden');
         }
       }
-      if (activeTab === 'input' && mobRO) activeTab = 'dashboard';
-      document.getElementById('btnQuickAdd').disabled = !cw;
-      document.getElementById('btnSubmitQC').disabled = !cw;
+      if (activeTab === 'input' && !canNew) activeTab = 'dashboard';
+      document.getElementById('btnQuickAdd').disabled = !canNew;
+      document.getElementById('btnSubmitQC').disabled = !canNew;
 
       const isMgr = canManageUsers(state.currentUser);
       const navU = document.getElementById('navUsersBtn');
@@ -3422,7 +3648,11 @@ function loadState() {
     }
 
     window.addEventListener('resize', () => {
-      if (document.body && document.body.classList) document.body.classList.toggle('mobile-readonly', isMobileReadOnly());
+      if (document.body && document.body.classList) {
+        const mobRO = isMobileReadOnly();
+        document.body.classList.toggle('mobile-readonly', mobRO);
+        document.body.classList.toggle('mobile-scanner-account', mobRO && canMobileInput());
+      }
       if (!document.getElementById('view-staff').classList.contains('hidden')) renderStaffAll();
       if (!document.getElementById('view-public').classList.contains('hidden')) renderPublic();
       if (!document.getElementById('view-staff').classList.contains('hidden')) {
@@ -3430,6 +3660,223 @@ function loadState() {
         if (activeTab === 'analysis') renderAnalysis();
       }
     });
+
+    // ==================== CAMERA BARCODE / QR SCANNER ====================
+    let cameraScanMode = 'track';
+    let cameraStream = null;
+    let cameraScanTimer = null;
+    let html5QrInstance = null;
+    let scannerHandledOnce = false;
+    let html5QrScriptPromise = null;
+
+    function loadHtml5QrScript() {
+      if (window.Html5Qrcode) return Promise.resolve();
+      if (html5QrScriptPromise) return html5QrScriptPromise;
+      html5QrScriptPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+        s.async = true;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error('Gagal memuat pembaca kamera cadangan.'));
+        document.head.appendChild(s);
+      });
+      return html5QrScriptPromise;
+    }
+
+    function setScannerStatus(msg, isError) {
+      const el = document.getElementById('cameraScannerStatus');
+      if (!el) return;
+      el.textContent = msg;
+      el.style.background = isError ? '#fff1f2' : '#f8fafc';
+      el.style.borderColor = isError ? '#fecdd3' : '#e2e8f0';
+      el.style.color = isError ? '#9f1239' : '#334155';
+    }
+
+    function stopCameraStreams() {
+      if (cameraScanTimer) {
+        clearInterval(cameraScanTimer);
+        cameraScanTimer = null;
+      }
+      if (cameraStream) {
+        try {
+          cameraStream.getTracks().forEach(t => t.stop());
+        } catch (e) {}
+        cameraStream = null;
+      }
+      const video = document.getElementById('cameraVideo');
+      if (video) {
+        try { video.pause(); } catch (e) {}
+        video.srcObject = null;
+      }
+      if (html5QrInstance) {
+        const inst = html5QrInstance;
+        html5QrInstance = null;
+        try {
+          inst.stop().then(() => { try { inst.clear(); } catch (e) {} }).catch(() => {});
+        } catch (e) {}
+      }
+    }
+
+    window.startNewBagWithCode = function(code) {
+      if (!canInputNewNow()) {
+        showToast('Akun ini tidak memiliki izin untuk menginput kantong baru di perangkat ini.', 'warn');
+        return;
+      }
+      const clean = String(code || '').trim().toUpperCase();
+      resetQCForm();
+      const inp = document.getElementById('fKodeUnit');
+      if (inp) inp.value = clean;
+      switchTab('input');
+      setTimeout(() => {
+        const vol = document.getElementById('fVolume');
+        if (vol) vol.focus();
+      }, 150);
+      if (clean) showToast(`Kode ${clean} siap diinput. Lengkapi parameter QC.`, 'ok');
+    };
+
+    function handleScannedCode(rawCode) {
+      const code = String(rawCode || '').trim().toUpperCase();
+      if (!code || scannerHandledOnce) return;
+      scannerHandledOnce = true;
+      try { if (navigator.vibrate) navigator.vibrate(80); } catch (e) {}
+      closeCameraScanner();
+
+      if (cameraScanMode === 'input') {
+        const exists = state.records.find(r => r.kodeUnit.toUpperCase() === code);
+        if (exists) {
+          showToast(`Kode ${code} sudah terdaftar (${exists.komponen}). Dialihkan ke Lacak Kantong.`, 'warn');
+          trackBagByCode(exists.kodeUnit);
+          return;
+        }
+        startNewBagWithCode(code);
+        return;
+      }
+
+      // Default: track mode
+      const trackInp = document.getElementById('trackSearchInput');
+      if (trackInp) trackInp.value = code;
+      lastTrackedCode = code;
+      switchTab('track');
+      handleTrackSearch(code);
+      renderTrackBag(code);
+      const foundRec = state.records.find(r => r.kodeUnit.toUpperCase() === code);
+      const foundRel = (state.distributions || []).find(d => (d.noRelease || '').toUpperCase() === code);
+      if (foundRec || foundRel) {
+        showToast(`Kantong ${code} ditemukan.`, 'ok');
+      } else if (canInputNewNow()) {
+        showToast(`Kode ${code} belum ada di data. Ketuk "+ Input Kantong Baru" untuk mendaftarkannya.`, 'warn');
+      } else {
+        showToast(`Kode ${code} tidak ditemukan dalam data.`, 'warn');
+      }
+    }
+
+    window.submitManualScanCode = function() {
+      const v = document.getElementById('cameraManualInput')?.value || '';
+      if (!v.trim()) {
+        setScannerStatus('Masukkan kode kantong terlebih dahulu.', true);
+        return;
+      }
+      handleScannedCode(v);
+    };
+
+    window.closeCameraScanner = function() {
+      stopCameraStreams();
+      const modal = document.getElementById('cameraScannerModal');
+      if (modal) modal.classList.add('hidden');
+    };
+
+    window.openCameraScanner = async function(mode) {
+      cameraScanMode = mode === 'input' ? 'input' : 'track';
+      if (cameraScanMode === 'input' && !canInputNewNow()) {
+        showToast('Mode Lihat Saja di HP: gunakan akun khusus scan untuk menginput kantong baru.', 'warn');
+        return;
+      }
+      scannerHandledOnce = false;
+      const modal = document.getElementById('cameraScannerModal');
+      const title = document.getElementById('cameraScannerTitle');
+      const sub = document.getElementById('cameraScannerSubtitle');
+      const manual = document.getElementById('cameraManualInput');
+      const nativeWrap = document.getElementById('cameraNativeWrap');
+      const qrWrap = document.getElementById('html5QrReader');
+      if (title) title.textContent = cameraScanMode === 'input' ? 'Scan Kantong Baru' : 'Scan untuk Lacak Kantong';
+      if (sub) sub.textContent = cameraScanMode === 'input'
+        ? 'Kode yang di-scan otomatis masuk ke kolom Kode Unit.'
+        : 'Kode yang di-scan otomatis membuka riwayat kantong.';
+      if (manual) manual.value = '';
+      if (nativeWrap) nativeWrap.classList.remove('hidden');
+      if (qrWrap) qrWrap.classList.add('hidden');
+      if (modal) modal.classList.remove('hidden');
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setScannerStatus('Kamera tidak tersedia di browser ini. Pastikan situs dibuka lewat HTTPS (GitHub Pages) atau ketik kode manual di bawah.', true);
+        return;
+      }
+
+      // 1) Try native BarcodeDetector first (fastest on Android Chrome / Desktop Chrome)
+      if ('BarcodeDetector' in window) {
+        try {
+          setScannerStatus('Membuka kamera belakang...', false);
+          let supported = ['qr_code', 'code_128', 'code_39', 'ean_13', 'ean_8', 'codabar', 'itf', 'upc_a'];
+          try {
+            if (typeof BarcodeDetector.getSupportedFormats === 'function') {
+              const fmts = await BarcodeDetector.getSupportedFormats();
+              const filtered = supported.filter(f => fmts.includes(f));
+              if (filtered.length) supported = filtered;
+            }
+          } catch (e) {}
+          const detector = new BarcodeDetector({ formats: supported });
+          cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+          });
+          const video = document.getElementById('cameraVideo');
+          video.srcObject = cameraStream;
+          await video.play();
+          setScannerStatus('Arahkan kamera ke barcode atau QR pada label kantong...', false);
+          cameraScanTimer = setInterval(async () => {
+            if (scannerHandledOnce || !video || video.readyState < 2) return;
+            try {
+              const codes = await detector.detect(video);
+              if (codes && codes.length && codes[0].rawValue) {
+                handleScannedCode(codes[0].rawValue);
+              }
+            } catch (e) {}
+          }, 260);
+          return;
+        } catch (err) {
+          stopCameraStreams();
+          if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+            setScannerStatus('Izin kamera ditolak. Izinkan akses kamera di pengaturan browser lalu coba lagi, atau ketik kode manual.', true);
+            return;
+          }
+          // Fall through to html5-qrcode fallback
+        }
+      }
+
+      // 2) Fallback: html5-qrcode (iOS Safari / Firefox)
+      try {
+        setScannerStatus('Memuat pembaca kamera cadangan (iOS/Safari)...', false);
+        await loadHtml5QrScript();
+        if (nativeWrap) nativeWrap.classList.add('hidden');
+        if (qrWrap) {
+          qrWrap.classList.remove('hidden');
+          qrWrap.innerHTML = '';
+        }
+        html5QrInstance = new Html5Qrcode('html5QrReader');
+        await html5QrInstance.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 250, height: 150 } },
+          (decodedText) => {
+            if (decodedText) handleScannedCode(decodedText);
+          },
+          () => {}
+        );
+        setScannerStatus('Arahkan kamera ke barcode atau QR pada label kantong...', false);
+      } catch (err2) {
+        stopCameraStreams();
+        setScannerStatus('Kamera tidak bisa dijalankan di perangkat ini. Pastikan koneksi internet/HTTPS aktif & izin kamera diberikan, atau ketik kode manual di bawah.', true);
+      }
+    };
 
     // ==================== CLOUD SYNC (GOOGLE SHEETS) ====================
     let cloudPushTimer = null;
@@ -3603,6 +4050,84 @@ function loadState() {
     setInterval(() => {
       if (document.visibilityState === 'visible' && getCloudUrl()) pullFromCloud(true);
     }, 15000);
+
+
+    window.exportFullBackupJson = function() {
+      try {
+        const payload = {
+          app: 'SiMutuDarah',
+          exportedAt: new Date().toISOString(),
+          records: state.records || [],
+          distributions: state.distributions || [],
+          discards: state.discards || [],
+          customAccounts: state.customAccounts || [],
+          deletedBuiltins: state.deletedBuiltins || [],
+          roleOverrides: state.roleOverrides || {},
+          auditLogs: state.auditLogs || []
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `SiMutuDarah_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Backup penuh (.json) berhasil diunduh.', 'ok');
+      } catch (e) {
+        showToast('Gagal membuat file backup.', 'warn');
+      }
+    };
+
+    window.triggerRestoreBackup = function() {
+      if (!canWriteNow()) {
+        showToast(isMobileReadOnly() ? 'Mode Lihat Saja di HP: pemulihan backup hanya melalui komputer.' : 'Akun View-Only tidak dapat memulihkan backup.', 'warn');
+        return;
+      }
+      const inp = document.getElementById('restoreBackupInput');
+      if (inp) { inp.value = ''; inp.click(); }
+    };
+
+    window.handleRestoreBackupFile = function(input) {
+      if (!canWriteNow()) return;
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function() {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}'));
+          if (!parsed || !Array.isArray(parsed.records) || parsed.records.length === 0) {
+            showToast('File backup tidak valid atau daftar records kosong.', 'warn');
+            return;
+          }
+          const recCount = parsed.records.length;
+          const distCount = Array.isArray(parsed.distributions) ? parsed.distributions.length : 0;
+          const discCount = Array.isArray(parsed.discards) ? parsed.discards.length : 0;
+          openActionConfirm(
+            'Pulihkan Backup SiMutuDarah?',
+            `Data saat ini akan diganti dengan isi file backup:\n• ${recCount} unit QC\n• ${distCount} log distribusi\n• ${discCount} log pemusnahan\n\nLanjutkan pemulihan?`,
+            () => {
+              state.records = parsed.records;
+              state.distributions = Array.isArray(parsed.distributions) ? parsed.distributions : [];
+              state.discards = Array.isArray(parsed.discards) ? parsed.discards : [];
+              state.customAccounts = Array.isArray(parsed.customAccounts) ? parsed.customAccounts : [];
+              state.deletedBuiltins = Array.isArray(parsed.deletedBuiltins) ? parsed.deletedBuiltins : [];
+              state.roleOverrides = (parsed.roleOverrides && typeof parsed.roleOverrides === 'object') ? parsed.roleOverrides : {};
+              if (Array.isArray(parsed.auditLogs)) state.auditLogs = parsed.auditLogs;
+              normalizeStateDates(state);
+              addAudit('Restore Backup', 'JSON', `Memulihkan ${recCount} unit QC, ${distCount} distribusi, ${discCount} pemusnahan dari ${file.name}.`);
+              saveState();
+              refreshActiveViews();
+              showToast(`Backup berhasil dipulihkan (${recCount} unit QC)!`, 'ok');
+            }
+          );
+        } catch (e) {
+          showToast('File JSON rusak atau tidak bisa dibaca.', 'warn');
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    };
 
     window.addEventListener('DOMContentLoaded', () => {
       resetQCForm();
