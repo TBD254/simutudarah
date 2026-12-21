@@ -782,9 +782,12 @@ to   { left: 130%; opacity: 0; }
               <form id="qcDataForm" style="display:flex;flex-direction:column;gap:14px;">
                 <input type="hidden" id="editUnitOriginalCode" value="" />
                 <div class="grid g-3">
-                  <div><label class="field-label" for="fKodeUnit">Kode Unit *</label><div style="display:flex;gap:6px;align-items:center;"><input id="fKodeUnit" type="text" required class="input" placeholder="QC-051" style="flex:1;min-width:0;text-transform:uppercase;" /><button type="button" id="btnScanInputCode" class="btn btn-outline no-print" style="padding:8px 10px;white-space:nowrap;font-size:12px;" onclick="openCameraScanner('input')" title="Scan barcode/QR dengan kamera">📷 Scan</button></div></div>
+                  <div><label class="field-label" for="fKodeUnit">Kode Unit (Ketik / Scan Barcode) *</label><div style="display:flex;gap:6px;align-items:center;"><input id="fKodeUnit" type="text" required class="input" placeholder="QC-051" style="flex:1;min-width:0;text-transform:uppercase;font-weight:700;" oninput="updateInputBarcodePreview()" onkeydown="handleInputKodeKeydown(event)" /><button type="button" id="btnScanInputCode" class="btn btn-outline no-print" style="padding:8px 10px;white-space:nowrap;font-size:12px;" onclick="openCameraScanner('input')" title="Scan barcode/QR dengan kamera">📷 Scan</button></div></div>
                   <div><label class="field-label">Tanggal Produksi *</label><input id="fTglProduksi" type="date" required class="input" /></div>
                   <div><label class="field-label">Tanggal Rekap QC *</label><input id="fTglRekap" type="date" required class="input" /></div>
+                </div>
+                <div id="fKodeUnitBarcodePreview" style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:8px 12px;">
+                  <span style="font-size:11px;color:#64748b;">Barcode akan muncul otomatis setelah Kode Unit diisi atau di-scan.</span>
                 </div>
                 <div style="background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;">
                   <div style="min-width:260px;flex:1.2;">
@@ -2470,7 +2473,12 @@ function loadState() {
               : `<span class="badge badge-neutral" style="font-size:10.5px;">Karantina</span>`));
         return `<tr>
           <td style="white-space:nowrap;">${rankBadge}</td>
-          <td style="font-weight:700;white-space:nowrap;">${r.kodeUnit}</td>
+          <td style="white-space:nowrap;">
+            <div onclick="trackBagByCode('${escHtml(r.kodeUnit)}')" style="cursor:pointer;display:inline-flex;flex-direction:column;gap:3px;align-items:flex-start;" title="Klik untuk melacak &amp; cetak barcode ${escHtml(r.kodeUnit)}">
+              <span style="font-weight:800;color:#0f172a;font-size:12.5px;">${escHtml(r.kodeUnit)}</span>
+              ${renderCode128Svg(r.kodeUnit, { height: 18, barWidth: 0.95, showText: false, quiet: 3 })}
+            </div>
+          </td>
           <td style="color:#64748b;white-space:nowrap;">${r.tglProduksi}</td>
           <td style="font-weight:600;color:${r.status==='Sesuai' && ex.fefoLabel==='Prioritas FEFO' ? '#b45309' : '#0f172a'};white-space:nowrap;">${ex.expStr}</td>
           <td><span class="badge badge-neutral">${r.komponen}</span></td>
@@ -3163,6 +3171,7 @@ function loadState() {
 
       const cw = canWriteNow();
       const quickBtns = [];
+      quickBtns.push(`<button type="button" class="btn btn-outline" onclick="openBarcodeLabelModal('${escHtml(rec.kodeUnit)}')">Cetak Label Barcode</button>`);
       if (dist) {
         quickBtns.push(`<button type="button" class="btn btn-outline" onclick="openPrintSlip('${escHtml(dist.noRelease)}')">Cetak Slip ${escHtml(dist.noRelease)}</button>`);
       }
@@ -3187,24 +3196,96 @@ function loadState() {
         ? 'border:1.5px solid #a7f3d0;background:#ecfdf5;'
         : (active ? 'border:1.5px solid #fde68a;background:#fffbeb;' : 'border:1px solid #e2e8f0;background:#f8fafc;');
 
+      // Determine current physical location & full chain-of-custody (siapa saja yang menangani/membawa)
+      let currentLocation = 'Gudang Penyimpanan Aktif (' + meta.temp + ')';
+      if (discRec) {
+        currentLocation = 'Telah Dimusnahkan — ' + (discRec.metode || 'Limbah Infeksius') + ' (' + discRec.noBA + ')';
+      } else if (isConfirmed) {
+        currentLocation = (dist.tujuan || 'Bagian Distribusi PMI') + ' (Sudah Diterima)';
+      } else if (dist) {
+        currentLocation = 'Dalam Proses Pengiriman / Menunggu Konfirmasi → ' + (dist.tujuan || 'Bagian Distribusi PMI');
+      } else if (rec.status !== 'Sesuai') {
+        currentLocation = 'Area Karantina QC (Tidak Memenuhi Syarat)';
+      } else if (ex.sisaHari <= 0) {
+        currentLocation = 'Area Karantina Kedaluwarsa (Siap Dimusnahkan)';
+      }
+
+      const custodyChain = [
+        {
+          step: 'Produksi / Penyimpanan Awal',
+          location: 'Unit Pengolahan Komponen (' + meta.temp + ')',
+          person: rec.petugasInput || 'Dataset Awal (Kelompok 4)',
+          time: rec.tglProduksi
+        },
+        {
+          step: 'Uji Mutu & Input QC (' + rec.status + ')',
+          location: rec.status === 'Sesuai' ? 'Gudang Aktif (FEFO)' : 'Area Karantina QC',
+          person: (rec.petugasInput || 'Dataset Awal (Kelompok 4)') + (rec.petugasInitials ? ' (' + rec.petugasInitials + ')' : ''),
+          time: rec.tglRekap
+        }
+      ];
+      if (dist) {
+        custodyChain.push({
+          step: 'Release / Pengeluaran (' + dist.noRelease + ')',
+          location: dist.tujuan || 'Bagian Distribusi PMI',
+          person: dist.petugas || '-',
+          time: dist.waktuRelease || '-'
+        });
+      }
+      if (isConfirmed) {
+        custodyChain.push({
+          step: 'Konfirmasi Penerimaan',
+          location: dist.tujuan || 'Bagian Distribusi PMI',
+          person: dist.petugasKonfirmasi || '-',
+          time: dist.waktuKonfirmasi || '-'
+        });
+      }
+      if (discRec) {
+        custodyChain.push({
+          step: 'Pemusnahan / Reject (' + discRec.noBA + ')',
+          location: discRec.metode || 'Unit Pemusnahan Limbah Medis',
+          person: (discRec.petugas || '-') + (discRec.saksi ? ' • Saksi: ' + discRec.saksi : ''),
+          time: discRec.tglMusnah || '-'
+        });
+      }
+
       area.innerHTML = `
         <div class="card" style="padding:18px 20px;border-left:5px solid ${borderCol};">
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;">
-            <div>
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:14px;">
+            <div style="flex:1;min-width:240px;">
               <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:6px;">
                 <h3 style="margin:0;font-size:20px;font-weight:800;color:#0f172a;">${escHtml(rec.kodeUnit)}</h3>
                 <span class="badge badge-neutral" style="font-size:12px;">${escHtml(rec.komponen)}</span>
                 <span class="badge" style="${rec.rhesus==='Positif'?'background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;':'background:#fffbeb;color:#b45309;border:1px solid #fde68a;'}font-size:12px;">Gol. ${escHtml(rec.abo)}${rec.rhesus==='Positif'?'+':'−'}</span>
                 ${curBadge}
               </div>
-              <div style="font-size:12.5px;color:#475569;display:flex;flex-wrap:wrap;gap:14px;">
+              <div style="font-size:12.5px;color:#475569;display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;">
                 <span>Volume: <strong>${rec.volume} mL</strong></span>
                 <span>Kondisi: <strong>${escHtml(rec.kondisi)}</strong></span>
                 <span>Parameter: <strong>${escHtml(specSummary(rec))}</strong></span>
                 <span>Petugas Input: <strong>${escHtml(rec.petugasInput || 'Dataset Awal (Kelompok 4)')}</strong></span>
               </div>
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:12.5px;color:#0f172a;">
+                <span style="color:#64748b;font-weight:700;">Posisi Saat Ini:</span> <strong>${escHtml(currentLocation)}</strong>
+              </div>
             </div>
-            <div style="display:flex;flex-wrap:wrap;gap:8px;">${quickBtns.join('')}</div>
+            <div style="display:flex;flex-direction:column;align-items:center;gap:8px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:10px 14px;">
+              ${renderCode128Svg(rec.kodeUnit, { height: 42, barWidth: 1.55, showText: true, quiet: 6 })}
+              <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;">${quickBtns.join('')}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:14px 16px;">
+          <div style="font-size:12.5px;font-weight:800;color:#0f172a;margin-bottom:10px;">Jejak Lokasi &amp; Riwayat Penanganan / Pembawa Kantong</div>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${custodyChain.map((c, i) => `
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;background:${i === custodyChain.length - 1 ? '#f0f9ff' : '#f8fafc'};border:1px solid ${i === custodyChain.length - 1 ? '#bae6fd' : '#e2e8f0'};border-radius:9px;font-size:12px;">
+                <span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;background:${i === custodyChain.length - 1 ? '#0284c7' : '#334155'};color:#fff;font-weight:800;font-size:11px;flex-shrink:0;">${i + 1}</span>
+                <div style="flex:1.2;min-width:160px;"><strong>${escHtml(c.step)}</strong><div style="color:#475569;font-size:11.5px;">Lokasi: ${escHtml(c.location)}</div></div>
+                <div style="flex:1;min-width:150px;color:#0f172a;">Oleh: <strong>${escHtml(c.person)}</strong></div>
+                <div style="color:#64748b;font-size:11.5px;white-space:nowrap;">${escHtml(c.time)}</div>
+              </div>`).join('')}
           </div>
         </div>
 
@@ -3635,6 +3716,7 @@ function loadState() {
         const curSel = document.getElementById('fPetugasInput')?.value || '';
         populateOfficerInitialsSelect('fPetugasInput', 'fPetugasInputPreview', curSel || state.currentUser?.name || '');
         updateLiveEval();
+        updateInputBarcodePreview();
       }
       if (['prc', 'tc', 'ffp', 'data'].includes(activeTab)) renderDataTable();
       if (activeTab === 'release') renderRelease();
@@ -3660,6 +3742,126 @@ function loadState() {
         if (activeTab === 'analysis') renderAnalysis();
       }
     });
+
+    // ==================== PURE-JS CODE-128B BARCODE GENERATOR ====================
+    const CODE128_PATTERNS = [
+      '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+      '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+      '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+      '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+      '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+      '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+      '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+      '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+      '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+      '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+      '114131','311141','411131','211412','211214','211232','2331112'
+    ];
+
+    function renderCode128Svg(rawText, opts) {
+      const text = String(rawText || '').trim().toUpperCase().replace(/[^\x20-\x7E]/g, '');
+      if (!text) return '';
+      const cfg = Object.assign({ height: 28, barWidth: 1.35, showText: false, quiet: 6 }, opts || {});
+      const codes = [104]; // Start Code B
+      let checksum = 104;
+      for (let i = 0; i < text.length; i++) {
+        const val = text.charCodeAt(i) - 32;
+        codes.push(val);
+        checksum += val * (i + 1);
+      }
+      codes.push(checksum % 103);
+      codes.push(106); // Stop
+
+      let x = cfg.quiet;
+      let rects = '';
+      for (let c = 0; c < codes.length; c++) {
+        const pat = CODE128_PATTERNS[codes[c]];
+        if (!pat) continue;
+        for (let j = 0; j < pat.length; j++) {
+          const w = parseInt(pat[j], 10);
+          if (j % 2 === 0) {
+            rects += `<rect x="${(x * cfg.barWidth).toFixed(2)}" y="2" width="${(w * cfg.barWidth).toFixed(2)}" height="${cfg.height}" fill="#0f172a"/>`;
+          }
+          x += w;
+        }
+      }
+      const totalW = Math.ceil((x + cfg.quiet) * cfg.barWidth);
+      const totalH = cfg.height + (cfg.showText ? 18 : 4);
+      const label = cfg.showText
+        ? `<text x="${(totalW / 2).toFixed(1)}" y="${cfg.height + 14}" text-anchor="middle" font-family="monospace" font-size="11.5" font-weight="700" fill="#0f172a" letter-spacing="1.5">${escHtml(text)}</text>`
+        : '';
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} ${totalH}" width="${totalW}" height="${totalH}" style="display:block;max-width:100%;height:auto;background:#ffffff;border-radius:4px;" role="img" aria-label="Barcode ${escHtml(text)}">${rects}${label}</svg>`;
+    }
+
+    window.updateInputBarcodePreview = function() {
+      const box = document.getElementById('fKodeUnitBarcodePreview');
+      const val = String(document.getElementById('fKodeUnit')?.value || '').trim().toUpperCase();
+      if (!box) return;
+      if (!val) {
+        box.innerHTML = '<span style="font-size:11px;color:#64748b;">Barcode akan muncul otomatis setelah Kode Unit diisi atau di-scan.</span>';
+        return;
+      }
+      const exists = state.records.find(r => r.kodeUnit.toUpperCase() === val);
+      const warn = (!document.getElementById('editUnitOriginalCode')?.value && exists)
+        ? `<div style="font-size:11px;color:#b45309;font-weight:700;margin-top:4px;">⚠ Kode sudah terdaftar (${escHtml(exists.komponen)}). Gunakan Lacak Kantong atau ganti kode.</div>`
+        : '';
+      box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          ${renderCode128Svg(val, { height: 30, barWidth: 1.45, showText: true, quiet: 6 })}
+          <div style="font-size:11.5px;color:#334155;">Preview Barcode <strong>Code-128</strong> untuk <strong>${escHtml(val)}</strong></div>
+        </div>
+        <button type="button" class="btn btn-outline no-print" style="padding:5px 10px;font-size:11.5px;" onclick="openBarcodeLabelModal('${escHtml(val)}')">Cetak Label</button>
+      </div>${warn}`;
+    };
+
+    window.handleInputKodeKeydown = function(e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const val = String(e.target?.value || '').trim().toUpperCase();
+      if (e.target) e.target.value = val;
+      updateInputBarcodePreview();
+      if (!val) return;
+      const orig = document.getElementById('editUnitOriginalCode')?.value || '';
+      const exists = !orig && state.records.find(r => r.kodeUnit.toUpperCase() === val);
+      if (exists) {
+        showToast(`Kode ${val} sudah terdaftar (${exists.komponen}). Mengalihkan ke Lacak Kantong.`, 'warn');
+        trackBagByCode(exists.kodeUnit);
+        return;
+      }
+      const vol = document.getElementById('fVolume');
+      if (vol) vol.focus();
+      showToast(`Barcode ${val} terbaca. Lengkapi parameter QC.`, 'ok');
+    };
+
+    window.openBarcodeLabelModal = function(kodeUnit) {
+      const code = String(kodeUnit || '').trim().toUpperCase();
+      if (!code) return;
+      const rec = state.records.find(r => r.kodeUnit.toUpperCase() === code);
+      const refD = getRefDate();
+      const ex = rec ? getExpiryInfo(rec, refD) : null;
+      const svg = renderCode128Svg(code, { height: 64, barWidth: 2.2, showText: true, quiet: 8 });
+      const infoHtml = rec
+        ? `<div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12px;color:#334155;margin-top:8px;">
+            <span><strong>${escHtml(rec.komponen)}</strong></span>
+            <span>Gol. <strong>${escHtml(rec.abo)}${rec.rhesus==='Positif'?'+':'−'}</strong></span>
+            <span>Vol. <strong>${rec.volume} mL</strong></span>
+            <span>ED: <strong>${escHtml(ex.expStr)}</strong></span>
+          </div>`
+        : `<div style="font-size:12px;color:#64748b;margin-top:8px;">Label Barcode Kantong Baru (SiMutuDarah)</div>`;
+      const slipHtml = `<div style="border:2px solid #0f172a;border-radius:10px;padding:18px 20px;max-width:420px;margin:0 auto;text-align:center;font-family:Arial,sans-serif;background:#fff;">
+        <div style="font-size:11px;font-weight:800;letter-spacing:.08em;color:#be123c;text-transform:uppercase;">SiMutuDarah — Label Kantong Darah</div>
+        <div style="font-size:22px;font-weight:800;color:#0f172a;margin:4px 0 10px;">${escHtml(code)}</div>
+        <div style="display:flex;justify-content:center;padding:8px 0;">${svg}</div>
+        ${infoHtml}
+      </div>`;
+      currentSlipHtml = slipHtml;
+      const title = document.getElementById('printSlipTitle');
+      if (title) title.textContent = `Label Barcode — ${code}`;
+      const body = document.getElementById('printSlipContent');
+      if (body) body.innerHTML = slipHtml;
+      const modal = document.getElementById('printSlipModal');
+      if (modal) modal.classList.remove('hidden');
+    };
 
     // ==================== CAMERA BARCODE / QR SCANNER ====================
     let cameraScanMode = 'track';
